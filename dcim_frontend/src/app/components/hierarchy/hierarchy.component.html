@@ -1,0 +1,193 @@
+<div class="hierarchy-container">
+    <!-- Left Sidebar: Tree -->
+    <div class="tree-sidebar">
+        <h2>Asset Explorer</h2>
+
+        <div class="global-search-container" style="padding: 0 16px; margin-bottom: 10px;">
+            <mat-form-field appearance="outline" style="width: 100%; font-size: 14px;">
+                <mat-icon matPrefix>search</mat-icon>
+                <input type="text" placeholder="Search hierarchy..." matInput [formControl]="globalSearchControl"
+                    [matAutocomplete]="auto">
+                <mat-autocomplete #auto="matAutocomplete" [displayWith]="displayFn"
+                    (optionSelected)="onGlobalOptionSelected($event)">
+                    <mat-option *ngFor="let option of filteredGlobalOptions | async" [value]="option">
+                        <span>{{ option.name }}</span>
+                        <small style="opacity: 0.7; margin-left: 8px;">{{ option.type }}</small>
+                    </mat-option>
+                </mat-autocomplete>
+            </mat-form-field>
+        </div>
+
+        <div *ngIf="isLoading" class="loader-container">
+            <mat-spinner diameter="40"></mat-spinner>
+        </div>
+
+        <mat-tree [dataSource]="dataSource" [treeControl]="treeControl" class="asset-tree">
+            <!-- Leaf Node -->
+            <mat-tree-node *matTreeNodeDef="let node" matTreeNodeToggle>
+                <button mat-icon-button disabled></button>
+                <div class="node-content" [class.selected]="selectedNode === node" (click)="selectNode(node)">
+                    <mat-icon class="node-icon type-{{node.type | lowercase}}">
+                        {{ node.type === 'Rack' ? 'dns' : 'circle' }}
+                    </mat-icon>
+                    <span class="node-label" [matTooltip]="node.name" matTooltipPosition="right">{{ node.name }}</span>
+                    <span class="node-type">{{ node.type }}</span>
+                </div>
+            </mat-tree-node>
+
+            <!-- Expandable Node -->
+            <mat-nested-tree-node *matTreeNodeDef="let node; when: hasChild">
+                <div class="mat-tree-node">
+                    <button mat-icon-button matTreeNodeToggle [attr.aria-label]="'Toggle ' + node.name">
+                        <mat-icon class="mat-icon-rtl-mirror">
+                            {{treeControl.isExpanded(node) ? 'expand_more' : 'chevron_right'}}
+                        </mat-icon>
+                    </button>
+                    <div class="node-content" [class.selected]="selectedNode === node" (click)="selectNode(node)">
+                        <mat-icon class="node-icon type-{{node.type | lowercase}}">
+                            {{ node.type === 'Location' ? 'public' :
+                            node.type === 'Building' ? 'domain' :
+                            node.type === 'Wing' ? 'meeting_room' :
+                            node.type === 'Floor' ? 'layers' :
+                            node.type === 'Datacenter' ? 'storage' : 'dns'
+                            }}
+                        </mat-icon>
+                        <span class="node-label" [matTooltip]="node.name" matTooltipPosition="right">{{ node.name
+                            }}</span>
+                        <span class="node-type">{{ node.type }}</span>
+                    </div>
+                </div>
+                <!-- There is inline padding applied to this div using CSS class -->
+                <div [class.example-tree-invisible]="!treeControl.isExpanded(node)" role="group">
+                    <ng-container matTreeNodeOutlet></ng-container>
+                </div>
+            </mat-nested-tree-node>
+        </mat-tree>
+    </div>
+
+    <!-- Right: Detail View -->
+    <div class="detail-view">
+        <div class="top-bar" *ngIf="selectedNode">
+            <h1>{{ selectedNode.type }} : {{ selectedNode.name }}</h1>
+            <div class="actions">
+                <button mat-raised-button color="primary" [routerLink]="['add']"
+                    *ngIf="selectedNode.type === 'Location'">Add Location</button>
+
+            </div>
+        </div>
+
+        <div class="content-area" *ngIf="selectedNode; else emptyState">
+            <div class="stats-grid">
+                <mat-card class="stat-card">
+                    <mat-card-header>
+                        <mat-card-title>Overview</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="stat-value">{{ selectedNode.children?.length || 0 }}</div>
+                        <div class="stat-label">Contained Items</div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Status Card -->
+                <mat-card class="stat-card">
+                    <mat-card-header>
+                        <mat-card-title>Status</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="status-indicator" [class.status-active]="selectedNode.status === 'active'"
+                            [class.status-passive]="selectedNode.status !== 'active'">
+                            <mat-icon>{{ selectedNode.status === 'active' ? 'check_circle' : 'error' }}</mat-icon>
+                            <span>{{ (selectedNode.status || 'Operational') | titlecase }}</span>
+                        </div>
+                        <div class="stat-label">Current State</div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Rack Capacity Card (Only for Racks) -->
+                <mat-card class="stat-card" *ngIf="selectedNode.type === 'Rack'">
+                    <mat-card-header>
+                        <mat-card-title>Capacity</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="capacity-info">
+                            <div class="capacity-value">
+                                <span class="used">{{ selectedNode.used_space || 0 }}</span>
+                                <span class="separator">/</span>
+                                <span class="total">{{ selectedNode.height || 42 }} U</span>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill"
+                                    [style.width.%]="((selectedNode.used_space || 0) / (selectedNode.height || 42)) * 100">
+                                </div>
+                            </div>
+                            <div class="stat-label">Space Occupied</div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+            </div>
+
+            <div class="children-list">
+                <div class="list-header">
+                    <div class="header-left">
+                        <h3>Contents</h3>
+                        <button mat-stroked-button color="primary" *ngIf="selectedNode?.type === 'Rack'"
+                            (click)="navigateToRackLayout(selectedNode!)">
+                            <mat-icon>grid_view</mat-icon>
+                            View Visual Layout
+                        </button>
+                    </div>
+
+                    <div class="filters-bar">
+                        <!-- Search -->
+                        <mat-form-field appearance="outline" class="search-field">
+                            <mat-icon matPrefix>search</mat-icon>
+                            <input matInput placeholder="Search..." [(ngModel)]="searchQuery">
+                        </mat-form-field>
+
+                        <!-- Sort -->
+                        <mat-form-field appearance="outline" class="sort-field">
+                            <mat-select [(ngModel)]="sortOption">
+                                <mat-option value="name_asc">Name (A-Z)</mat-option>
+                                <mat-option value="name_desc">Name (Z-A)</mat-option>
+                                <mat-option value="type">Type</mat-option>
+                            </mat-select>
+                        </mat-form-field>
+
+                        <!-- Filter -->
+                        <mat-form-field appearance="outline" class="filter-field">
+                            <mat-select [(ngModel)]="filterType">
+                                <mat-option value="all">All Types</mat-option>
+                                <mat-option *ngFor="let type of availableTypes" [value]="type">
+                                    {{ type }}
+                                </mat-option>
+                            </mat-select>
+                        </mat-form-field>
+                    </div>
+                </div>
+
+                <div class="child-grid">
+                    <div class="child-item" *ngFor="let child of filteredChildren" (click)="selectNode(child)">
+                        <mat-icon class="child-icon type-{{child.type | lowercase}}">
+                            {{ child.type === 'Rack' ? 'dns' :
+                            child.type === 'Datacenter' ? 'storage' : 'folder' }}
+                        </mat-icon>
+                        <div class="child-info">
+                            <span class="child-name">{{child.name}}</span>
+                            <span class="child-meta">{{child.type}}</span>
+                        </div>
+                    </div>
+                    <div class="no-children" *ngIf="!filteredChildren.length">
+                        No items match your criteria.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <ng-template #emptyState>
+            <div class="empty-state">
+                <mat-icon class="empty-icon">account_tree</mat-icon>
+                <h2>Select an asset to view details</h2>
+            </div>
+        </ng-template>
+    </div>
+</div>
